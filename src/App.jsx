@@ -51,24 +51,37 @@ export default function Comparator() {
       return { name, key: toKey(name) };
     });
 
-    const fileKeyMap = new Map(files.map((f) => [f.key, f]));
+    const filesByKey = new Map();
+    files.forEach((f) => {
+      if (!filesByKey.has(f.key)) filesByKey.set(f.key, []);
+      filesByKey.get(f.key).push(f);
+    });
     const summaryKeyMap = new Map(summary.map((s) => [s.key, s]));
 
     const inBoth = [];
     const summaryOnly = [];
     const filesOnly = [];
+    const duplicateFiles = [];
 
+    // Summary → files
     summary.forEach((s) => {
-      if (fileKeyMap.has(s.key))
-        inBoth.push({ summary: s, file: fileKeyMap.get(s.key) });
-      else summaryOnly.push(s);
+      const matches = filesByKey.get(s.key);
+      if (matches) {
+        inBoth.push({ summary: s, files: matches }); // files is an array now
+      } else {
+        summaryOnly.push(s);
+      }
     });
 
-    files.forEach((f) => {
-      if (!summaryKeyMap.has(f.key)) filesOnly.push(f);
+    // Files → summary (and collect duplicate groups)
+    filesByKey.forEach((arr, key) => {
+      if (arr.length > 1) duplicateFiles.push({ key, files: arr });
+      if (!summaryKeyMap.has(key)) {
+        arr.forEach((f) => filesOnly.push(f)); // every orphan file, not just one
+      }
     });
 
-    return { inBoth, summaryOnly, filesOnly };
+    return { inBoth, summaryOnly, filesOnly, duplicateFiles };
   }, [pathsRaw, summaryRaw]);
 
   return (
@@ -99,7 +112,7 @@ export default function Comparator() {
         </div>
 
         {/* Stat row */}
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-4 gap-4">
           <Stat
             label="In both"
             value={result.inBoth.length}
@@ -115,10 +128,15 @@ export default function Comparator() {
             value={result.filesOnly.length}
             dot="bg-amber-500"
           />
+          <Stat
+            label="Duplicates"
+            value={result.duplicateFiles.length}
+            dot="bg-violet-500"
+          />
         </div>
 
         {/* Detail lists */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <Detail
             title="In Discharge Summary Only"
             dot="bg-rose-500"
@@ -137,6 +155,18 @@ export default function Comparator() {
               title: f.path,
             }))}
             empty="Every file is accounted for."
+          />
+          <Detail
+            title="Possible duplicates in folder"
+            dot="bg-violet-500"
+            items={result.duplicateFiles.flatMap((g) =>
+              g.files.map((f) => ({
+                key: f.path,
+                label: `${f.name}   ·   shares "${g.key}"`,
+                title: f.path,
+              })),
+            )}
+            empty="No duplicate files detected."
           />
         </div>
       </div>
